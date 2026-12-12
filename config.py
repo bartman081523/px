@@ -105,6 +105,38 @@ MODEL_REGISTRY = {
         "max_length": 131072,
     },
 
+    # ── Gemma4 E2B, abliterated (huihui-ai Re-Upload) ──
+    # Architektur ist bit-identisch zum Google-Original: config.json stimmt in
+    # allen 122 flatten Keys überein (model_type=gemma4, hidden_size=1536,
+    # num_hidden_layers=35, dtype=bfloat16); nur die Gewichte sind abliteriert.
+    # Deshalb teilt sich das Modell den Patch-Ordner gemma4_2b_px und die
+    # SCALE_DEFAULTS[1536]-Erkennung (hidden_size==1536 and num_layers==35).
+    #
+    # px_hf_id: Das eigene Repo hat kein d_width-Artefakt. Wir zeigen bewusst
+    # auf das Basis-Artefakt (px_manifolds/google_gemma-4-E2B-it_relay_dwidth.json,
+    # inject_layer=26), weil d_width die Zustands-Richtung des Basismodells
+    # kodiert und die Architektur identisch ist. Ohne diesen Override würde
+    # relay_inject über _name_or_path auf den huihui-Repo-Namen zeigen und
+    # keinen Treffer landen (→ Relay still inaktiv).
+    "gemma4-e2b-abliterated": {
+        "hf_id": "huihui-ai/Huihui-gemma-4-E2B-it-abliterated",
+        "tokenizer_id": "huihui-ai/Huihui-gemma-4-E2B-it-abliterated",
+        "patch_dir": "gemma4_2b_px",
+        "patch_kwargs": {
+            "routing_mode": "adaptive",
+            "px_hf_id": "google/gemma-4-E2B-it",
+        },
+        "model_type": "gemma4_conditional",
+        "dtype": "bfloat16",
+        # Bewusst KEIN "quantization"-Override: das Basismodell gemma4-e2b-it
+        # läuft mit bf16 auf derselben 12-GB-Karte (9,6 GiB = 10,3 GB, gemessen
+        # in den K2/M-Eval-Läufen), und die Gewichtsgröße ist identisch. int8
+        # würde Quantisierungsrauschen einführen und damit jeden Vergleich mit
+        # dem Basismodell verfälschen. Falls der Load OOM't, ist int8 der
+        # dokumentierte Ausweg (siehe gemma3-4b-it).
+        "max_length": 131072,
+    },
+
     # ── Gemma4 E2B, GF(5)-Embedding-Variante (langer Kontext) ──
     # Nur die Per-Layer-Lookup-Tabelle (4,7 GB) ist GF(5)-gepackt (3 Stufen,
     # rel-L2 0,045); alle Matrizen bleiben bitgenau. Modell 10,25 -> 5,5 GB
@@ -164,10 +196,34 @@ MODEL_REGISTRY = {
         "dtype": "bfloat16",
         "max_length": 131072,
     },
-}
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Server Configuration
+    # ── Inkling-2-Mini (Thinking Machines, looped MoE) ──
+    # 24 physical decoder layers, loop zone L6-L17 run 3x → logical depth 48,
+    # 128 routed experts (8/token), hidden 2304, context 1M.
+    # PX patch: px_patches/inkling2_mini_px (loop-depth allostasis + relay).
+    # HARDWARE: the published checkpoint is modelopt/NVFP4 at ≈19.5 GB — it does
+    # NOT fit a 12 GB card. Requires the upstream `inkling2_loop` architecture
+    # (absent from transformers 5.13.0 and from PyPI 5.20.2); see
+    # px_patches/inkling2_mini_px/README.md for the two supported routes.
+    "inkling2-mini": {
+        "hf_id": os.environ.get("PX_INKLING2_HF_ID", "thinkingmachines/Inkling-2-Mini"),
+        "tokenizer_id": os.environ.get("PX_INKLING2_TOKENIZER_ID", "thinkingmachines/Inkling-2-Mini"),
+        "patch_dir": "inkling2_mini_px",
+        # loop_span=1 → each |alpha| step adds/removes one loop pass around the
+        # checkpoint's own depth (3), clamped to [min_passes, max_passes].
+        "patch_kwargs": {
+            "loop_alpha": 0.0,
+            "loop_span": 1,
+            "min_passes": 1,
+            "max_passes": 4,
+        },
+        "model_type": "inkling2_conditional",
+        "dtype": "bfloat16",
+        "max_length": 1048576,
+        # ≈19.5 GB weights (NVFP4) — advisory, used by the loader guard/message.
+        "min_vram_gb": 24,
+    },
+}
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # `import os` steht jetzt am Modulkopf (Registry nutzt os.environ für

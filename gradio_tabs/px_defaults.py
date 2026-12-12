@@ -143,6 +143,18 @@ _PX_MODEL_TABLE: Dict[str, Dict[str, Any]] = {
         # info), oben 8192 (Kontextplausibel für 12-GB-Karte).
         thinking_budget_range=(0, 8192),
     ),
+    # huihui-ai Abliterated Re-Upload von gemma-4-E2B-it: config.json ist in
+    # allen 122 Keys identisch (model_type=gemma4, hidden=1536, 35 Layer), nur
+    # die Gewichte sind abliteriert. Daher exakt dieselben PX-/Relay-Defaults
+    # wie gemma4-e2b-it. inject_layer=26 kommt aus dem geteilten d_width-
+    # Artefakt (registry patch_kwargs px_hf_id → google/gemma-4-E2B-it).
+    "gemma4-e2b-abliterated": dict(
+        n_layers=35, hidden_size=1536, px_gamma=0.12, inject_layer=26,
+        relay_available=True,
+        thinking_default=False,
+        thinking_budget_default=2048,
+        thinking_budget_range=(0, 8192),
+    ),
     "minicpm5-1b": dict(
         n_layers=24, hidden_size=1536, px_gamma=None, inject_layer=None,
         relay_available=False,
@@ -158,6 +170,16 @@ _PX_MODEL_TABLE: Dict[str, Dict[str, Any]] = {
         thinking_default=True,
         thinking_efforts=("xhigh", "medium", "low"),
         thinking_effort_default="xhigh",
+    ),
+    # Inkling-2-Mini (inkling2_loop, 2026-11-29): 24 *physische* Decoder-Layer,
+    # Loop-Zone L6-L17 wird 3x durchlaufen → logische Tiefe 48. `n_layers` ist
+    # bewusst die physische Zahl (Index-Basis für Hook/UI); die Loop-Tiefe ist
+    # Sache der loop_control-Allostase im Patch. inject_layer=6 = Loop-Zonen-
+    # Start (erster Loop-Layer). Kein d_width-Artefakt vorhanden → Relay-
+    # Richtung inaktiv, `relay_available=False` (Konsistenz mit minicpm5-1b).
+    "inkling2-mini": dict(
+        n_layers=24, hidden_size=2304, px_gamma=None, inject_layer=6,
+        relay_available=False,
     ),
 }
 

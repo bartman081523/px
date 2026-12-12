@@ -35,6 +35,14 @@
     }
   },
   "model_registry_gemma4": {
+    "gemma4-e2b-abliterated": {
+      "model_type": "gemma4_conditional",
+      "patch_dir": "gemma4_2b_px"
+    },
+    "gemma4-e2b-gf5": {
+      "model_type": "gf5_gemma4",
+      "patch_dir": null
+    },
     "gemma4-e2b-it": {
       "model_type": "gemma4_conditional",
       "patch_dir": "gemma4_2b_px"

@@ -5,6 +5,20 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# ── HF-Cache auf ML2 (Platz-Entscheidung 2026-12-12) ───────────────
+# /home/julian (sdd2) ist zu 100 % voll (1,7 GB frei); ML4 hat 5,7 GB.
+# Der Hub-Cache (33 GB) liegt deshalb auf ML2 (226 GB frei).
+# HF_HOME verschiebt hub/, xet/ und token/ gemeinsam — HF_HUB_CACHE
+# allein würde nur den Hub umlenken und den Token-Cache verfehlen.
+# Existiert der Pfad nicht (anderer Rechner), bleibt HF unverändert.
+HF_CACHE_ROOT="/run/media/julian/ML2/hf_cache"
+if [[ -d "$HF_CACHE_ROOT/hub" ]]; then
+    export HF_HOME="$HF_CACHE_ROOT"
+    # Legacy-Kompatibilität: ältere Bibliotheken lesen noch diese Variablen.
+    export HUGGINGFACE_HUB_CACHE="$HF_CACHE_ROOT/hub"
+    export TRANSFORMERS_CACHE="$HF_CACHE_ROOT/hub"
+fi
+
 # ── .env laden (Tab-Breaker 2026-10-08) ─────────────────────────
 # Ohne HF_TOKEN scheitert der ModelManager-Download gated Repos
 # (google/gemma-3-*) mit 401, sobald der lokale Hub-Cache-Miss

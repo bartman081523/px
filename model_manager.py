@@ -233,6 +233,43 @@ class ModelManager:
                 device_map="auto",
                 trust_remote_code=True,
             )
+        elif model_type == "inkling2_conditional":
+            # Inkling-2-Mini (arch: `inkling2_loop`). The architecture is NOT in
+            # transformers 5.13.0 (nor in PyPI 5.20.2), so it is vendored at
+            # px_patches/vendor/ (pinned upstream commit + 6-symbol compat shim;
+            # see px_patches/VENDOR.md). `register()` wires AutoConfig/AutoModel
+            # AND the checkpoint→module weight-conversion mapping, which is
+            # mandatory: the checkpoint stores `model.llm.*` / NVFP4 experts.
+            import sys as _sys_i, os as _os_i
+            _px_dir = _os_i.path.join(_os_i.path.dirname(_os_i.path.abspath(__file__)), "px_patches")
+            if _px_dir not in _sys_i.path:
+                _sys_i.path.insert(0, _px_dir)
+            from vendor.inkling2_loop.registration import register as _register_inkling
+            _register_inkling()
+
+            # VRAM guard *before* touching weights: the published checkpoint is
+            # ~19.5 GB (modelopt/NVFP4) and cannot fit a 12 GB card.
+            _need_gb = registry.get("min_vram_gb")
+            if _need_gb and torch.cuda.is_available():
+                _have_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+                if _have_gb < _need_gb:
+                    raise ValueError(
+                        f"{model_id} needs ~{_need_gb} GB VRAM (≈19.5 GB weights, NVFP4) "
+                        f"but only {_have_gb:.1f} GB are available on "
+                        f"{torch.cuda.get_device_name(0)}. Use a smaller quantisation "
+                        "(px_patches/inkling2_mini_px/README.md, Route B) or a larger GPU."
+                    )
+
+            from vendor.inkling2_loop.modeling_inkling2_loop import (
+                Inkling2LoopForConditionalGeneration,
+            )
+            model = Inkling2LoopForConditionalGeneration.from_pretrained(
+                hf_id,
+                dtype=dtype,
+                device_map="auto",
+            )
+            print(f"[ModelManager] {model_id} loaded from vendored inkling2_loop "
+                  f"(transformers {getattr(__import__('transformers'), '__version__', '?')})")
         elif model_type == "gf5_gemma4":
             # GF(5)-Embedding-Variante: eigener Loader (ququint_quant), fp16
             # (nur damit greift der Memory-Efficient-SDPA-Kernel auf sm75).

@@ -1129,7 +1129,16 @@ def apply_px_patch(model, config_preset="ACTIVE_MANIFOLD", **kwargs):
     # hf_id nur im Top-Level-Config). Wir propagieren den Top-Level hf_id
     # explizit damit relay_inject.load_dwidth() das d_width-Artefakt laden kann
     # (siehe px_manifolds/google_gemma-4-E2B-it_relay_dwidth.json).
-    if not getattr(text_model.config, "_name_or_path", None):
+    #
+    # Explizites Artefakt-Override via registry patch_kwargs["px_hf_id"]:
+    # nötig für weight-only Fine-Tunes (z. B. abliterated Re-Uploads), deren
+    # eigener Repo-Name kein d_width-Artefakt besitzt, die aber architektonisch
+    # bit-identisch zum Basismodell sind. Deterministisch — kein Substring-Raten
+    # über Modell-IDs (das war die Fehlerquelle in manifold_relay_hook.py:94).
+    _px_hf_id_override = defaults.get("px_hf_id")
+    if isinstance(_px_hf_id_override, str) and _px_hf_id_override:
+        text_model._px_hf_id = _px_hf_id_override
+    elif not getattr(text_model.config, "_name_or_path", None):
         outer_hf_id = getattr(getattr(model, "config", None), "_name_or_path", None)
         if outer_hf_id:
             text_model._px_hf_id = outer_hf_id

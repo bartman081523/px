@@ -43,6 +43,12 @@ class ManifoldRelayHook:
             return model.model.language_model
         if hasattr(model, "layers") and hasattr(model, "rotary_emb"):
             return model
+        # inkling2_loop: the text model carries `layers` + `embed_tokens` but no
+        # `rotary_emb` (relative-logits attention), so it must be matched
+        # explicitly before the generic rotary probe below.
+        for _, mod in model.named_modules():
+            if hasattr(mod, "layers") and hasattr(mod, "embed_tokens") and hasattr(mod, "message_input"):
+                return mod
         candidates = []
         for _, mod in model.named_modules():
             if hasattr(mod, "layers") and hasattr(mod, "rotary_emb"):
@@ -50,6 +56,29 @@ class ManifoldRelayHook:
         if candidates:
             return max(candidates, key=lambda m: len(m.layers))
         return getattr(model, "model", model)
+
+    @staticmethod
+    def _relay_module(model_id: str):
+        """Resolve the family-specific relay module (single source of truth).
+
+        Kept in one place so install/remove can never drift apart — the previous
+        duplicated if/elif chains were a real divergence risk.
+        """
+        mid = (model_id or "").lower()
+        if "inkling" in mid:
+            from px_patches.inkling2_mini_px.relay_inject import install_relay, remove_relay
+            return install_relay, remove_relay
+        if "gemma4" in mid or "e2b" in mid:
+            from px_patches.gemma4_2b_px.relay_inject import install_relay, remove_relay
+            return install_relay, remove_relay
+        if "270m" in mid:
+            from px_patches.gemma3_270m_px_baseline.relay_inject import install_relay, remove_relay
+            return install_relay, remove_relay
+        if "bonsai" in mid or "27b" in mid:
+            from px_patches.ternary_bonsai_27b_px.relay_inject import install_relay, remove_relay
+            return install_relay, remove_relay
+        from px_patches.gemma4_2b_px.relay_inject import install_relay, remove_relay
+        return install_relay, remove_relay
 
     def __enter__(self):
         self.text_model = self._resolve_text_model(self.model)
@@ -60,7 +89,9 @@ class ManifoldRelayHook:
 
         # Ensure _px_hf_id is available on text_model
         if not getattr(self.text_model, "_px_hf_id", None):
-            if "gemma4" in self.model_id.lower() or "e2b" in self.model_id.lower():
+            if "inkling" in self.model_id.lower():
+                self.text_model._px_hf_id = "thinkingmachines/Inkling-2-Mini"
+            elif "gemma4" in self.model_id.lower() or "e2b" in self.model_id.lower():
                 self.text_model._px_hf_id = "google/gemma-4-E2B-it"
             elif "270m" in self.model_id.lower():
                 self.text_model._px_hf_id = "google/gemma-3-270m-it"
@@ -92,14 +123,7 @@ class ManifoldRelayHook:
 
         # 3. If sign != 0, install the relay hook
         if self.sign != 0:
-            if "gemma4" in self.model_id.lower() or "e2b" in self.model_id.lower():
-                from px_patches.gemma4_2b_px.relay_inject import install_relay
-            elif "270m" in self.model_id.lower():
-                from px_patches.gemma3_270m_px_baseline.relay_inject import install_relay
-            elif "bonsai" in self.model_id.lower() or "27b" in self.model_id.lower():
-                from px_patches.ternary_bonsai_27b_px.relay_inject import install_relay
-            else:
-                from px_patches.gemma4_2b_px.relay_inject import install_relay
+            install_relay, _ = self._relay_module(self.model_id)
 
             install_relay(
                 self.text_model,
@@ -114,15 +138,7 @@ class ManifoldRelayHook:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         if self.text_model is not None:
-            if "gemma4" in self.model_id.lower() or "e2b" in self.model_id.lower():
-                from px_patches.gemma4_2b_px.relay_inject import remove_relay
-            elif "270m" in self.model_id.lower():
-                from px_patches.gemma3_270m_px_baseline.relay_inject import remove_relay
-            elif "bonsai" in self.model_id.lower() or "27b" in self.model_id.lower():
-                from px_patches.ternary_bonsai_27b_px.relay_inject import remove_relay
-            else:
-                from px_patches.gemma4_2b_px.relay_inject import remove_relay
-
+            _, remove_relay = self._relay_module(self.model_id)
             remove_relay(self.text_model)
         self.active_hooks_count = 0
         return False
