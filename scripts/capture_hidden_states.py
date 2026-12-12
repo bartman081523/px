@@ -565,6 +565,12 @@ def main():
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--probe", action="store_true")
+    ap.add_argument("--system-file", default=None,
+                    help="Systemprompt aus Datei (Default: prompt-clean.txt). "
+                         "Leerer String = ohne Systemprompt.")
+    ap.add_argument("--tag-prefix", default="probe",
+                    help="Praefix fuer die Ausgabedateien (Default: 'probe' -> "
+                         "probe_sys_wide_probe.npy). Fuer CitMind z.B. 'probe_citmind'.")
     ap.add_argument("--max-new-tokens", type=int, default=512)
     ap.add_argument("--tags", default=None, help="Komma-Liste zum Filtern bei --all")
     args = ap.parse_args()
@@ -575,15 +581,20 @@ def main():
         return
 
     if args.probe:
-        sysp = open(PROMPT_CLEAN, encoding="utf-8").read().strip()
+        src = PROMPT_CLEAN if args.system_file is None else args.system_file
+        sysp = open(src, encoding="utf-8").read().strip() if src else None
+        if src:
+            print(f"[capture] Systemprompt: {src} ({len(sysp)} Zeichen)", flush=True)
+        pre = args.tag_prefix
         for sp_name, sp in (("sys", sysp), ("nosys", None)):
             for arm, preset, sign in ARMS:
-                run_probe(preset, sign, sp, f"probe_{sp_name}_{arm}")
-        print("[capture] DONE probes")
+                run_probe(preset, sign, sp, f"{pre}_{sp_name}_{arm}")
+        print(f"[capture] DONE probes ({pre})")
         return
 
     if args.all:
-        sysp = open(PROMPT_CLEAN, encoding="utf-8").read().strip()
+        src = PROMPT_CLEAN if args.system_file is None else args.system_file
+        sysp = open(src, encoding="utf-8").read().strip() if src else None
         qs = {"q1": _parse(Q1), "q2": _parse(Q2)}
         want = set(args.tags.split(",")) if args.tags else None
         n = 0
