@@ -235,6 +235,18 @@ def _build_argparser():
                         help="RNG seed for reproducible generation (>0 for deterministic; 0 or None = unseeded/random)")
     parser.add_argument("--temperature", type=float, default=0.7,
                         help="Sampling temperature (default 0.7; 0.0 or 1e-10 for greedy)")
+    # Systemprompt (2026-12-12): Die Bridge hatte bisher keine Möglichkeit,
+    # eine system-Rolle zu setzen — der Verlauf begann immer beim ersten
+    # user-Turn. app.py kann es (Chat-Tab), die OpenAI-API ohnehin. Für
+    # Evaluationsläufe mit vorgegebenem Systemprompt ist das nötig.
+    # Gemma-4-Template rendert `system` als eigenen <|turn>system-Block
+    # (verifiziert), andere Templates ignorieren die Rolle ggf. still.
+    parser.add_argument("--system", type=str, default=None,
+                        help="Systemprompt als Text ODER Pfad zu einer Datei "
+                             "(@datei.txt / existierender Pfad). Wird als "
+                             "system-Rolle VOR der Historie eingefügt.")
+    parser.add_argument("--system-file", type=str, default=None,
+                        help="Systemprompt aus Datei lesen (explizit, UTF-8).")
     return parser
 
 
@@ -307,6 +319,29 @@ def main():
 
     # Prepare API payload
     api_messages = []
+
+    # Systemprompt (2026-12-12) — Auflösung: --system-file > --system als Pfad
+    # > --system als Literal. Bewusst VOR der Historie und NICHT in der
+    # Session-JSON persistiert: der Systemprompt ist Teil des Versuchsaufbaus,
+    # nicht des Gesprächsinhalts. So bleibt eine Session mit demselben
+    # Verlauf unter verschiedenen Systemprompts reproduzierbar.
+    _system_text = None
+    if args.system_file:
+        with open(args.system_file, "r", encoding="utf-8") as f:
+            _system_text = f.read().strip()
+        print(f"[system] aus Datei: {args.system_file} ({len(_system_text)} Zeichen)")
+    elif args.system:
+        _cand = args.system[1:] if args.system.startswith("@") else args.system
+        if os.path.isfile(_cand):
+            with open(_cand, "r", encoding="utf-8") as f:
+                _system_text = f.read().strip()
+            print(f"[system] aus Pfad: {_cand} ({len(_system_text)} Zeichen)")
+        else:
+            _system_text = args.system.strip()
+            print(f"[system] Literal ({len(_system_text)} Zeichen)")
+    if _system_text:
+        api_messages.append({"role": "system", "content": _system_text})
+
     for msg in history:
         role = msg["role"]
         # Plan 2026-07-09: Robust gegen Multimodal-Listen (text+file/audio/
